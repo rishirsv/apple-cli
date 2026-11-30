@@ -1,0 +1,21 @@
+{
+  "name": "apple-cli",
+  "version": "0.1.0",
+  "description": "Read Apple Photos, Notes, Reminders, and Contacts on macOS using compact JSON queries.",
+  "author": {
+    "name": "rishirsv"
+  },
+  "keywords": [
+    "macos",
+    "swift",
+    "agents"
+  ],
+  "repository": "https://github.com/rishirsv/apple-cli",
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Apple CLI",
+    "shortDescription": "Read Apple Photos, Notes, Reminders, and Contacts on macOS using compact JSON queries.",
+    "category": "Productivity"
+  }
+}

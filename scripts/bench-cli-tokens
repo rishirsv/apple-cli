@@ -1,0 +1,70 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["tiktoken==0.12.0"]
+# ///
+"""Check four deterministic tasks at the optimized command boundary and count their I/O."""
+import json
+from pathlib import Path
+import shlex
+import sqlite3
+import subprocess
+from tempfile import TemporaryDirectory
+
+import tiktoken
+
+ROOT = Path(__file__).resolve().parents[1]
+ENC = tiktoken.get_encoding("o200k_base")
+
+def run_task(binary, args_list):
+    reads, inputs, outputs = [], 0, 0
+    for args in args_list:
+        proc = subprocess.run([binary, *args], check=True, stdout=subprocess.PIPE)
+        assert len(proc.stdout.rstrip(b"\n")) <= 4096
+        reads.append(json.loads(proc.stdout))
+        inputs += len(ENC.encode(shlex.join(["apple-cli", *args])))
+        outputs += len(ENC.encode(proc.stdout.decode()))
+    return reads, {"calls": len(reads), "command_tokens": inputs, "output_tokens": outputs}
+
+def verify_and_measure(binary):
+    tasks = {
+        "contacts": ([["contacts", "find", "Sam Reed", "--fields", "emails"]],
+                     [["contacts", "find", "Sam Reed", "--fields", "name,organization,emails,phones"]]),
+        "notes": ([["notes", "find", "renewal date"]],
+                  [["notes", "find", "renewal date", "--fields", "id"], ["notes", "get", "n1", "--fields", "title,text"]]),
+        "reminders": ([["reminders", "get", "42", "--fields", "tags,section"], ["reminders", "subtasks", "42"]],
+                      [["reminders", "get", "42", "--fields", "title,notes,tags,section,list,completed,priority"],
+                       ["reminders", "subtasks", "42", "--fields", "title,completed,list,priority,flagged,tags"]]),
+        "photos": ([["photos", "count", "--favorite", "--type", "video"]],
+                   [["photos", "find", "--favorite", "--type", "video", "--fields", "type,width,height,duration,caption,filename,favorite"]]),
+    }
+    results = {}
+    for provider, (compact, full) in tasks.items():
+        a, compact_cost = run_task(binary, compact)
+        b, full_cost = run_task(binary, full)
+        if provider == "contacts":
+            for output in (a,b):
+                assert output[0]["items"][0]["emails"][0]["value"] == "sam@example.test"
+        if provider == "photos":
+            assert a[0]["count"] == len(b[0]["items"]) == 5
+        if provider == "notes":
+            assert a[0]["items"][0]["id"] == b[0]["items"][0]["id"] == b[1]["id"]
+            assert "The renewal date is May 6." in a[0]["items"][0]["excerpt"]
+            assert b[1]["text"].endswith("The renewal date is May 6.")
+        if provider == "reminders":
+            for output in (a,b):
+                assert output[0]["tags"] == ["launch"] and output[0]["section"] == "Review"
+                assert [r["title"] for r in output[1]["items"]] == ["Proof","Ship"]
+        results[provider] = {"compact": compact_cost, "fuller_fields": full_cost}
+    return results
+
+with TemporaryDirectory() as work:
+    binary = Path(work) / "apple-cli"
+    sources = sorted((ROOT / "Sources/AppleCore").glob("*.swift"))
+    subprocess.run(["xcrun","swiftc","-O",*sources,ROOT/"Tests/CommandFixtures/main.swift","-o",binary], check=True)
+    with sqlite3.connect(binary.with_name("fixture.sqlite")) as database:
+        database.executescript((ROOT / "Tests/CommandFixtures/reminders.sql").read_text())
+        database.execute("UPDATE ZREMCDREMINDER SET ZNOTES = ? WHERE Z_PK = 42",
+                         ("Review the new draft. " * 50,))
+    report = verify_and_measure(binary)
+    print(json.dumps({"tokenizer":"o200k_base","help_calls":0,"retries":0,"tasks":report}, indent=2))

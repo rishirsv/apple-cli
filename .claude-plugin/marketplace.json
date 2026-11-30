@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "apple-cli-tools",
+  "description": "Read Apple Photos, Notes, Reminders, and Contacts on macOS using compact JSON queries.",
+  "owner": {
+    "name": "rishirsv"
+  },
+  "plugins": [
+    {
+      "name": "apple-cli",
+      "source": "./plugins/apple-cli",
+      "description": "Read Apple Photos, Notes, Reminders, and Contacts on macOS using compact JSON queries.",
+      "category": "productivity"
+    }
+  ]
+}

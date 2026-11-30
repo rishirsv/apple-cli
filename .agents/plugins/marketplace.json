@@ -1,0 +1,20 @@
+{
+  "name": "apple-cli-tools",
+  "interface": {
+    "displayName": "Apple CLI"
+  },
+  "plugins": [
+    {
+      "name": "apple-cli",
+      "source": {
+        "source": "local",
+        "path": "./plugins/apple-cli"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

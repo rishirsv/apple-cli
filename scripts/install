@@ -1,0 +1,115 @@
+#!/usr/bin/python3
+"""Build and install a signed Apple CLI for the current macOS user."""
+import argparse
+import ctypes
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "packaging"))
+from local_signing import identity, signing_keychain
+
+APP = Path.home() / "Applications/AppleCLI.app"
+LINK = Path.home() / ".local/bin/apple-cli"
+TARGET = APP / "Contents/Resources/launcher"
+PREVIOUS_TARGET = APP / "Contents/MacOS/apple-cli"
+
+
+def checked(*args):
+    subprocess.run(list(map(str, args)), check=True)
+
+
+def swap(a, b):
+    """Swap the two installed bundles atomically, including on concurrent reads."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renamex_np(os.fsencode(a), os.fsencode(b), 2) != 0:  # RENAME_SWAP
+        errno = ctypes.get_errno()
+        raise OSError(errno, os.strerror(errno))
+
+
+def install(signer):
+    if LINK.is_symlink():
+        if LINK.resolve(strict=False) not in (TARGET.resolve(strict=False), PREVIOUS_TARGET.resolve(strict=False)):
+            raise ValueError(f"An unrelated symlink already exists at {LINK}")
+    elif LINK.exists():
+        raise ValueError(f"An unrelated file already exists at {LINK}")
+    if APP.is_symlink() or (APP.exists() and not APP.is_dir()):
+        raise ValueError(f"Unexpected install destination at {APP}")
+
+    checked("swift", "build", "--package-path", ROOT, "-c", "release", "--product", "apple-cli")
+    build_dir = subprocess.check_output(["swift", "build", "--package-path", str(ROOT), "-c", "release", "--show-bin-path"], text=True).strip()
+    with tempfile.TemporaryDirectory(dir=APP.parent, prefix=".apple-cli-install-") as stage:
+        bundle = Path(stage) / APP.name
+        contents = bundle / "Contents"
+        binary = contents / "MacOS/apple-cli"
+        binary.parent.mkdir(parents=True)
+        shutil.copy2(Path(build_dir) / "apple-cli", binary)
+        shutil.copyfile(ROOT / "packaging/Info.plist", contents / "Info.plist")
+        resources = contents / "Resources"
+        resources.mkdir()
+        shutil.copy2(ROOT / "packaging/launcher", resources / "launcher")
+        shutil.copytree(ROOT / "ThirdPartyNotices", resources / "ThirdPartyNotices")
+        keychain = None
+        if signer == "-":
+            raise ValueError("Use a signing certificate so the identity survives rebuilds.")
+        if not signer:
+            local = identity(Path.home() / "Library/Application Support/AppleCLI Signing")
+            signer, keychain = local["identity"], local["keychain"]
+        with signing_keychain(keychain):
+            args = ["--keychain", keychain] if keychain else []
+            checked("/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp=none", "--entitlements",
+                    ROOT / "packaging/entitlements.plist", *args, "--sign", signer, bundle)
+        checked("/usr/bin/codesign", "--verify", "--strict", bundle)
+        if APP.exists():
+            # A matching ID alone is insufficient. Require the same signed identity.
+            requirement = subprocess.run(["/usr/bin/codesign", "-d", "-r-", str(bundle)], text=True, capture_output=True, check=True)
+            lines = (requirement.stdout + requirement.stderr).splitlines()
+            dr = next(line.partition("designated => ")[2] for line in lines if line.startswith("designated => "))
+            checked("/usr/bin/codesign", "--verify", "--strict", "-R", "=" + dr, APP)
+        existed = APP.exists()
+        if existed:
+            swap(bundle, APP)
+        else:
+            bundle.rename(APP)
+        try:
+            if LINK.is_symlink():
+                if LINK.resolve(strict=False) != TARGET.resolve(strict=False):
+                    with tempfile.TemporaryDirectory(dir=LINK.parent) as staging:
+                        staged_link = Path(staging) / LINK.name
+                        staged_link.symlink_to(TARGET)
+                        staged_link.replace(LINK)
+            else:
+                LINK.symlink_to(TARGET)
+        except BaseException:
+            if existed:
+                swap(bundle, APP)
+            else:
+                APP.rename(bundle)
+            raise
+    print(LINK)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--identity", help="use an existing code-signing identity in your keychain")
+    args = parser.parse_args()
+    APP.parent.mkdir(parents=True, exist_ok=True)
+    LINK.parent.mkdir(parents=True, exist_ok=True)
+    cache = Path.home() / "Library/Caches/AppleCLI"
+    cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(cache / "install.lock", "a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        install(args.identity)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Installation failed: {error}")

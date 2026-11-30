@@ -1,0 +1,6 @@
+interface:
+  display_name: "Apple Apps"
+  short_description: "Read four Apple apps from a Mac"
+  default_prompt: "Use $apple-apps to search my Apple Notes for a phrase."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Measure direct Notes searches through the installed CLI. Reports contain aggregate data only."""
+import argparse
+import collections
+import hashlib
+import datetime
+import json
+import math
+from pathlib import Path
+import platform
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import tempfile
+import uuid
+
+
+class BenchError(Exception):
+    pass
+
+
+def nonnegative(result, key):
+    value = result.get(key)
+    if type(value) is not int or value < 0:
+        raise BenchError("missing or invalid " + key + " in CLI response")
+    return value
+
+
+def runner(executable, timeout):
+    def invoke(arguments):
+        try:
+            child = subprocess.run([executable, "notes", *arguments], capture_output=True,
+                                   timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            raise BenchError("Notes command timed out in " + arguments[0]) from None
+        if child.returncode:
+            # Either stream can contain private values. Expose only specific known codes.
+            reason = next((key for key in ("permission_denied", "automation_denied", "locked",
+                                           "notes_unavailable", "notes_access_denied", "notes_unreadable",
+                                           "notes_timeout", "notes_event", "notes_permission", "notes_response",
+                                           "notes_changed", "stale_cursor", "notes_not_found")
+                           if key.encode() in child.stderr), "command_failed")
+            raise BenchError(f"notes {arguments[0]} exited {child.returncode} ({reason})")
+        try:
+            result = json.loads(child.stdout)
+        except (ValueError, UnicodeError):
+            raise BenchError("CLI returned invalid JSON") from None
+        if not isinstance(result, dict):
+            raise BenchError("expected a JSON object")
+        return result
+    return invoke
+
+
+def pages(invoke, args):
+    cursor = None
+    seen = set()
+    while True:
+        page = invoke(args + (["--cursor", cursor] if cursor else []))
+        if not isinstance(page.get("items"), list):
+            raise BenchError("expected a paged items array")
+        yield page
+        cursor = page.get("nextCursor")
+        if cursor is None:
+            return
+        if not isinstance(cursor, str) or not cursor or cursor in seen:
+            raise BenchError("invalid or repeated continuation")
+        seen.add(cursor)
+
+
+def run_case(invoke, phrase, folder, limit, clock=time.monotonic):
+    scope = ["--folder-id", folder] if folder else []
+    seen = set()
+    page_count = scanned = skipped = 0
+    start = clock()
+    for page in pages(invoke, ["find", phrase, *scope, "--limit", str(limit)]):
+        if page_count == 0:
+            first = clock() - start
+        page_count += 1
+        skipped += nonnegative(page, "skipped")
+        scanned += nonnegative(page, "scanned")
+        for row in page["items"]:
+            key = row["id"]
+            if key in seen:
+                raise BenchError("duplicate ID during page traversal")
+            seen.add(key)
+    elapsed = clock() - start
+    start = clock()
+    counted = invoke(["count", phrase, *scope])
+    count_time = clock() - start
+    expected = (nonnegative(counted, "count"), nonnegative(counted, "scanned"),
+                nonnegative(counted, "skipped"))
+    if (len(seen), scanned, skipped) != expected:
+        raise BenchError("find/count coverage differs; retry with a stable library")
+    return {"matches": len(seen), "scanned": scanned, "skipped": skipped, "pages": page_count,
+            "first_page_s": first, "all_pages_s": elapsed, "count_s": count_time}
+
+
+def pick_cases(invoke, folders):
+    # Only keep IDs, titles and the final candidates. Private phrases stay in process memory.
+    last = collections.deque(maxlen=12)
+    all_titles = []
+    for page in pages(invoke, ["find", "--fields", "id,title", "--limit", "100"]):
+        for note in page["items"]:
+            last.append(note)
+            all_titles.append(note.get("title", "").casefold())
+    phrase = None
+    for row in reversed(last):
+        try:
+            detail = invoke(["get", row["id"], "--fields", "text"])
+        except BenchError as error:
+            if "locked" in str(error) or "notes_unreadable" in str(error):
+                continue
+            raise
+        body = detail.get("text", "")
+        for match in re.finditer(r"[^\W_]+(?:[ \t]+[^\W_]+){2,4}", body, re.UNICODE):
+            candidate = match.group().strip()[:100]
+            if len(candidate) >= 6 and all(candidate.casefold() not in t for t in all_titles):
+                phrase = candidate
+                break
+        if phrase:
+            break
+    common = "a"
+    # Prefer a common multi-page query; adapt to the actual alphabet in the library.
+    letters = collections.Counter(char for title in all_titles for char in sorted(set(title)) if char.isalpha())
+    if letters:
+        common = letters.most_common(1)[0][0]
+    folder_id = None
+    for folder in folders:
+        scope = ["--folder-id", folder["id"]]
+        if invoke(["count", common, *scope]).get("count", 0):
+            folder_id = folder["id"]
+            break
+    return {"common": common, "rare": phrase, "miss": uuid.uuid4().hex, "folder_id": folder_id}
+
+
+def measure(invoke, spec, limit, repeats, targets):
+    cases = [("common", spec["common"], None), ("rare_body", spec.get("rare"), None),
+             ("miss", spec["miss"], None), ("folder", spec["common"], spec.get("folder_id"))]
+    results = {}
+    notes = []
+    slow = []
+    for label, phrase, folder in cases:
+        if not phrase or (label == "folder" and not folder):
+            notes.append(label + " case unavailable")
+            continue
+        runs = [run_case(invoke, phrase, folder, limit) for _ in range(repeats + 1)]
+        first = runs[0]
+        if any(any(r[k] != first[k] for k in ("matches", "scanned", "skipped", "pages")) for r in runs):
+            raise BenchError("library changed during repetitions")
+        expected = spec.get("expected", {}).get(label)
+        if expected is not None and expected != first["matches"]:
+            raise BenchError("unexpected match count for " + label)
+        if label == "miss" and first["matches"]:
+            raise BenchError("known miss matched a note")
+        if label == "common" and first["pages"] < 2:
+            notes.append("common case fits on one page")
+        if label == "rare_body" and not 0 < first["matches"] <= max(1, math.ceil(first["scanned"] * 0.02)):
+            notes.append("rare case is absent or exceeds two percent of library")
+        if label == "folder" and not first["matches"]:
+            notes.append("folder case has no matches")
+        repeat_stats = {}
+        for k in ("first_page_s", "all_pages_s", "count_s"):
+            samples = [r[k] for r in runs[1:]]
+            repeat_stats[k] = {n: round(value, 4) for n, value in (
+                ("min", min(samples)), ("median", statistics.median(samples)), ("max", max(samples)))}
+        if label in ("common", "rare_body") and max(first["first_page_s"], repeat_stats["first_page_s"]["median"]) > targets[0]:
+            slow.append(label + " first page")
+        if label == "miss" and max(first["count_s"], repeat_stats["count_s"]["median"],
+                                   first["all_pages_s"], repeat_stats["all_pages_s"]["median"]) > targets[1]:
+            slow.append("miss full scan")
+        results[label] = {"first": {k: round(v, 4) if type(v) is float else v
+                                    for k, v in first.items()}, "repeat": repeat_stats}
+    return {"cases": results, "coverage_limits": notes, "over_target": slow,
+            "assessment": "inconclusive" if notes else (
+                "investigate direct reads and repeat" if slow else "retain direct reads for this workload")}
+
+
+def self_test():
+    # A deterministic clock proves count is a separate call and first-page timing stops
+    # before requesting the next page. Stepping it at CLI boundaries models process latency.
+    now = [0.]
+    calls = []
+    def fake(args):
+        calls.append(args[0])
+        if args[0] == "count":
+            now[0] += 4
+            return {"count": 2, "scanned": 4, "skipped": 1}
+        if "--cursor" in args:
+            now[0] += 3
+            return {"items": [{"id": "b"}], "scanned": 2, "skipped": 1}
+        now[0] += 2
+        return {"items": [{"id": "a"}], "scanned": 2, "skipped": 0, "nextCursor": "private_cursor"}
+    result = run_case(fake, "private_phrase", None, 1, lambda: now[0])
+    assert result == dict(matches=2, scanned=4, skipped=1, pages=2, first_page_s=2, all_pages_s=5, count_s=4)
+    assert calls == ["find", "find", "count"]
+    assert "private" not in json.dumps(result)
+    try:
+        run_case(lambda args: {**fake(args), "count": 99}, "test", None, 1)
+    except BenchError:
+        pass
+    else:
+        raise AssertionError("miscount was accepted")
+    # Exercise real process invocation as well, including report privacy and timing summaries.
+    with tempfile.TemporaryDirectory() as temporary:
+        executable = Path(temporary) / "test-cli"
+        executable.write_text("""#!/usr/bin/env python3
+import json, sys
+verb, phrase = sys.argv[2:4]
+page2 = '--cursor' in sys.argv
+count = 0 if phrase == "secret-miss" else 1 if phrase == "secret-rare" or "--folder-id" in sys.argv else 2
+if verb == "count":
+    result = {"count":count, "scanned":4, "skipped":1}
+else:
+    two = count == 2
+    result = {"items":[{"id":"secret-id"+str(page2),"title":"secret-title"}] if count else [],
+              "scanned":2 if two else 4, "skipped":int(page2 or not two)}
+    if two and not page2:
+        result["nextCursor"] = "secret-cursor"
+print(json.dumps(result))
+""")
+        executable.chmod(0o700)
+        spec = {"common":"secret-common", "rare":"secret-rare", "miss":"secret-miss",
+                "folder_id":"secret-folder", "expected":{"common":2,"rare_body":1,"miss":0,"folder":1}}
+        report = measure(runner(str(executable), 5), spec, 1, 1, (5, 5))
+        assert report["assessment"] == "retain direct reads for this workload"
+        assert "secret" not in json.dumps(report)
+        assert report["cases"]["common"]["repeat"]["count_s"]["min"] > 0
+    print("Notes benchmark self-test passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--cli", default="apple-cli", help="installed release executable")
+    parser.add_argument("--cases", type=Path, help="private JSON with common, rare, miss, folder_id "
+                        "and optional expected counts by label (common, rare_body, miss, folder)")
+    parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--timeout", type=float, default=180, help="seconds per CLI call")
+    parser.add_argument("--first-page-target", type=float, default=2)
+    parser.add_argument("--full-scan-target", type=float, default=10)
+    parser.add_argument("--out", type=Path, help="save aggregate report; default is stdout")
+    opts = parser.parse_args()
+    if opts.self_test:
+        self_test()
+        return
+    if min(opts.repeats, opts.limit, opts.timeout, opts.first_page_target, opts.full_scan_target) <= 0:
+        parser.error("counts and time values must be positive")
+    exe = shutil.which(opts.cli)
+    if not exe:
+        raise BenchError("release executable not found; set --cli")
+    invoke = runner(exe, opts.timeout)
+    open_before = subprocess.run(["pgrep", "-x", "Notes"], capture_output=True).returncode == 0
+    start = time.monotonic()
+    inventory = invoke(["count"])
+    inventory_seconds = time.monotonic() - start
+    total, skipped = nonnegative(inventory, "scanned"), nonnegative(inventory, "skipped")
+    folders = [r for p in pages(invoke, ["folders", "--limit", "100"]) for r in p["items"]]
+    targets = (opts.first_page_target, opts.full_scan_target)
+    if opts.cases:
+        try:
+            spec = json.loads(opts.cases.read_text())
+        except (OSError, ValueError):
+            raise BenchError("cannot read private JSON case file") from None
+        if not isinstance(spec, dict) or any(not isinstance(spec.get(k), str) or not spec[k]
+                                             for k in ("common", "rare", "miss", "folder_id")):
+            raise BenchError("case file requires common, rare, miss and folder_id strings")
+    else:
+        spec = pick_cases(invoke, folders)
+    executable = Path(exe).resolve()
+    if executable.parts[-3:] == ("Contents", "Resources", "launcher"):
+        executable = executable.parents[1] / "MacOS" / "apple-cli"
+    report = {"measured_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "macOS": platform.mac_ver()[0], "binary_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
+              "first_inventory_s": round(inventory_seconds, 4),
+              "notes_open_before_inventory": open_before, "notes": total, "folders": len(folders),
+              "bodies_readable": total - skipped, "bodies_skipped": skipped, "limit": opts.limit,
+              "repeat_runs_per_case": opts.repeats, "case_selection": "supplied" if opts.cases else "automatic",
+              "proposed_target_seconds": {"first_page": targets[0], "full_scan": targets[1]},
+              "timing_context": "First measured query follows inventory and optional case discovery. Cache state uncontrolled."}
+    report.update(measure(invoke, spec, opts.limit, opts.repeats, targets))
+    output = json.dumps(report, indent=2) + "\n"
+    if opts.out:
+        opts.out.write_text(output)
+    else:
+        sys.stdout.write(output)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BenchError, OSError, KeyError) as exc:
+        print("Notes benchmark failed:", str(exc) if isinstance(exc, BenchError) else type(exc).__name__, file=sys.stderr)
+        sys.exit(1)

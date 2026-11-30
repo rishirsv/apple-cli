@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.apple-cli</string>
+  <key>CFBundleDisplayName</key><string>Apple CLI</string>
+  <key>CFBundleName</key><string>Apple CLI</string>
+  <key>CFBundleExecutable</key><string>apple-cli</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Read reminder lists, tags, sections, and subtasks for your CLI queries.</string>
+  <key>NSContactsUsageDescription</key><string>Read the contact fields you request from the Apple CLI.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Find photos, read metadata, and save a thumbnail you select.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Read Apple Notes to search titles and text across the folders you select.</string>
+</dict>
+</plist>

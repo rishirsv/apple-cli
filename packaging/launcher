@@ -1,0 +1,59 @@
+#!/bin/sh
+# Launch via LaunchServices so macOS assigns data access to the signed app.
+set -eu
+umask 077
+launcher=$0
+while [ -L "$launcher" ]; do
+    link=$(/usr/bin/readlink "$launcher")
+    case "$link" in
+        /*) launcher=$link ;;
+        *) launcher="$(dirname "$launcher")/$link" ;;
+    esac
+done
+bundle="$(cd -P "$(dirname "$launcher")/../.." && pwd)"
+temp_root="$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)"
+session="$(/usr/bin/mktemp -d "${temp_root%/}/apple-cli.XXXXXXXX")"
+out_reader=
+err_reader=
+cleanup() {
+    [ -z "$out_reader" ] || kill "$out_reader" 2>/dev/null || :
+    [ -z "$err_reader" ] || kill "$err_reader" 2>/dev/null || :
+    /bin/rm -f "$session/out" "$session/err" "$session/status" "$session/launch-error"
+    /bin/rmdir "$session" 2>/dev/null || :
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# Pipes carry records directly; personal content is never stored in a temp file.
+# Hold the streams open until open(1) has waited for the app to terminate.
+/usr/bin/mkfifo "$session/out" "$session/err"
+exec 3<>"$session/out" 4<>"$session/err"
+/bin/cat <"$session/out" 3>&- 4>&- &
+out_reader=$!
+/bin/cat <"$session/err" 3>&- 4>&- >&2 &
+err_reader=$!
+status=0
+/usr/bin/open -n -g -W -a "$bundle" --stdout "$session/out" --stderr "$session/err" \
+    --env "APPLE_CLI_LAUNCH_DIR=$session" --env "APPLE_CLI_CALLER_CWD=$(pwd -P)" \
+    --args "$@" 3>&- 4>&- 2>"$session/launch-error" || status=$?
+exec 3>&- 4>&-
+wait "$out_reader" || :
+out_reader=
+wait "$err_reader" || :
+err_reader=
+if [ "$status" -ne 0 ]; then
+    /bin/cat "$session/launch-error" >&2
+    exit "$status"
+fi
+if [ -f "$session/status" ]; then
+    case "$(/bin/cat "$session/status")" in
+        0) exit 0 ;;
+        1) exit 1 ;;
+        2) exit 2 ;;
+    esac
+fi
+/bin/cat "$session/launch-error" >&2
+echo 'Apple CLI exited before returning a command status.' >&2
+exit 1
