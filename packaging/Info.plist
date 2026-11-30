@@ -7,8 +7,9 @@
   <key>CFBundleName</key><string>Apple CLI</string>
   <key>CFBundleExecutable</key><string>apple-cli</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleIconFile</key><string>AppleCLI.icns</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>0.1.1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSRemindersFullAccessUsageDescription</key><string>Read reminder lists, tags, sections, and subtasks for your CLI queries.</string>

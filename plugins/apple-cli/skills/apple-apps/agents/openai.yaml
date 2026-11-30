@@ -1,5 +1,7 @@
 interface:
   display_name: "Apple Apps"
+  icon_small: "../../assets/icon.svg"
+  icon_large: "../../assets/icon.png"
   short_description: "Read four Apple apps from a Mac"
   default_prompt: "Use $apple-apps to search my Apple Notes for a phrase."
 policy:

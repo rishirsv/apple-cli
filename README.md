@@ -1,3 +1,5 @@
+<img src="plugins/apple-cli/assets/icon.svg" alt="" width="88" height="88">
+
 # Apple CLI
 
 Read Photos, Notes, Reminders, and Contacts from a shell on macOS. Commands print one compact JSON response. Agents can search a whole Notes library for a phrase, inspect reminder subtasks, or shortlist photos before fetching thumbnails. Reads use the accounts already synced to your Mac.

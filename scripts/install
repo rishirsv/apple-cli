@@ -53,6 +53,7 @@ def install(signer):
         shutil.copyfile(ROOT / "packaging/Info.plist", contents / "Info.plist")
         resources = contents / "Resources"
         resources.mkdir()
+        shutil.copy2(ROOT / "packaging/AppleCLI.icns", resources / "AppleCLI.icns")
         shutil.copy2(ROOT / "packaging/launcher", resources / "launcher")
         shutil.copytree(ROOT / "ThirdPartyNotices", resources / "ThirdPartyNotices")
         keychain = None
