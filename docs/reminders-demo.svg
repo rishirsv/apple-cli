@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="238" viewBox="0 0 720 238" role="img" aria-labelledby="title desc">
+  <title id="title">A fictional Reminders lookup</title>
+  <desc id="desc">What’s left on the café launch? In the Review section, tagged launch, Proof is open and Ship is complete.</desc>
+  <rect width="720" height="238" rx="16" fill="#082e40"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18">
+    <text x="28" y="39" fill="#80ecc1">$ <tspan fill="#fbefd3">scripts/demo</tspan></text>
+    <path d="M28 57H692" stroke="#315463"/>
+    <text x="28" y="96" fill="#fff">Reminders · What’s left on the café launch?</text>
+    <g fill="#b9d8de">
+      <text x="28" y="133">Review · #launch</text>
+      <text x="28" y="170">[ ] Proof</text>
+      <text x="28" y="201">[x] Ship</text>
+    </g>
+  </g>
+</svg>

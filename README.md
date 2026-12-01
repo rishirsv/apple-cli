@@ -1,79 +1,48 @@
-<img src="plugins/apple-cli/assets/icon.svg" alt="" width="88" height="88">
+<img src="plugins/apple-cli/assets/icon.svg" alt="" width="80" height="80">
 
 # Apple CLI
 
-Read Photos, Notes, Reminders, and Contacts from a shell on macOS. Commands print one compact JSON response. Agents can search a whole Notes library for a phrase, inspect reminder subtasks, or shortlist photos before fetching thumbnails. Reads use the accounts already synced to your Mac.
+Search the Photos, Notes, Reminders, and Contacts already on your Mac. Find the note you remember by a single phrase, pull up a short list of favorite photos, or see which subtasks are still open on a project. You can use Apple CLI from Terminal, Claude Code, or Codex.
 
-```sh
-apple-cli notes find "renewal date" --limit 3
-```
+## What you can do
 
-## Install
+- **Notes.** Remember a line from a note but forget where you put it? Search titles and readable text across all your accounts and folders. Read the matching passage, open the full text, or narrow the search to one folder. The results tell you if any notes couldn’t be read. Attachments are outside the search.
+- **Photos.** Find photos and videos from a particular weekend, browse an album, or count your favorites. Check a photo’s date, dimensions, caption, keywords, filename, or location when available. Save a thumbnail to see which shot you want. You can allow a preview to download from iCloud when it’s missing locally.
+- **Reminders.** Find a task across lists, see its tags and section, and read its subtasks in order with their completion status. Browse lists, tags, and sections on their own, or include completed reminders when looking back at a project.
+- **Contacts.** Look someone up by name, see where they work, and get the email address or phone number you need. Work, home, and custom labels stay attached, so you can tell two numbers apart.
 
-Build with the macOS 27 SDK and Swift toolchain. The package declares macOS 14 as its minimum runtime. This build was exercised on macOS 27.2.1.
+## Try it with fictional data
+
+Here’s what’s left on a fictional café launch. The demo looks up the reminder, reads its section and tags, then checks its subtasks.
+
+![Reminders demo output. The café launch is in Review and tagged launch. Proof is open and Ship is complete.](docs/reminders-demo.svg)
+
+The same demo finds **“The renewal date is May 6.”** inside a note titled *Log*, counts **5 favorite videos**, and looks up **sam@example.test** for Sam Reed. The questions are captions for scripted lookups. The answers come from the CLI’s query code.
+
+On a Mac with the build tools below, run `./scripts/demo` from the checkout. It uses sample records in a temporary directory and can run before installation or permission setup. [Demo source](scripts/demo)
+
+## Install on your Mac
+
+Building from source requires the macOS 27 SDK and Swift. The package targets macOS 14 and later and has been tested on macOS 27.2.1.
 
 ```sh
 git clone https://github.com/rishirsv/apple-cli.git
 cd apple-cli
 ./scripts/install
-~/.local/bin/apple-cli --help
 ```
 
-The installer builds the release executable, signs a per-user app bundle at `~/Applications/AppleCLI.app`, and links it into `~/.local/bin`. Add that directory to your shell or agent PATH if needed. Run the installer again after updating the source. Keep the local signing identity in `~/Library/Application Support/AppleCLI Signing` for future updates. To use an existing signing certificate from the first installation, pass `--identity NAME`.
-
-Apple CLI owns the permission requests for all four providers. Use Privacy & Security to grant Apple CLI the data you want to read. Notes needs Automation access to Notes. Reminders needs Reminders access and Full Disk Access for the local store containing tags, sections, and subtask ordering. Each Reminders query opens one read-only SQLite transaction inside Apple CLI. There is no separate Reminders service to install. The integration is a port of the read capabilities from revision `074c9e63682f9225682c5ba3f4fed5870a8836bf`. [Upstream source](https://github.com/viticci/remctl/tree/074c9e63682f9225682c5ba3f4fed5870a8836bf) · [MIT notice](ThirdPartyNotices/Reminders.txt)
-
-## Agent plugins
-
-After installing the CLI, add the plugin to your agent. Claude Code and Codex share one skill, `apple-apps`, which uses the same shell commands and macOS permissions.
-
-**Claude Code**
+The installer puts **Apple CLI** in your user Applications folder and the command in `~/.local/bin`. To try it on your own library, search for a phrase you remember.
 
 ```sh
-claude plugin marketplace add rishirsv/apple-cli
-claude plugin install apple-cli@apple-cli-tools
+~/.local/bin/apple-cli notes find "renewal date"
 ```
 
-**Codex**
+Apple CLI reads the accounts synced to your Mac. macOS asks for access to the apps you use. Manage these grants under **System Settings → Privacy & Security**. Notes uses **Automation → Notes**. For Reminders, enable both **Reminders** and **Full Disk Access** for `~/Applications/AppleCLI.app`. The latter lets Apple CLI read the local store that holds tags, sections, and subtask order.
 
-```sh
-codex plugin marketplace add rishirsv/apple-cli
-codex plugin add apple-cli@apple-cli-tools
-```
+## Using Claude Code or Codex
 
-In a new session, try “Find the notes that mention renewal date.”
+Both plugins use the same installed app. Once connected, try asking “Which of my favorite videos did I take last weekend?” [Plugin setup and command guide](docs/commands.md)
 
-## Reads
+## Credits and license
 
-```sh
-apple-cli contacts find "Alex Chen" --fields name,emails
-apple-cli notes find "renewal date"
-apple-cli notes count "renewal date" --folder-id "$folder_id"
-apple-cli notes get "$note_id" --fields text
-apple-cli reminders lists
-apple-cli reminders find "invoice" --list-id "$list_id"
-apple-cli reminders get "$reminder_id" --fields title,tags,section
-apple-cli reminders subtasks "$reminder_id"
-apple-cli photos count --type video --favorite
-apple-cli photos find --from 2026-01-01 --before 2026-02-01 --limit 5
-apple-cli photos thumbnail "$asset_id" --out preview.jpg
-```
-
-Use `apple-cli PROVIDER --help` to discover commands. Dates without times use the local time zone. A thumbnail request can use `--download` to allow PhotoKit to obtain the selected rendition from iCloud. Notes searches all accessible accounts and folders by default. Its results report how many notes were scanned and how many bodies were unreadable. Search matches note titles and plaintext. Note attachments are outside the search scope.
-
-List responses contain `items` and optionally `nextCursor`. Repeat the original query and add `--cursor TOKEN` to continue. Default pages contain up to 20 rows and 4 KiB of JSON. A truncated row retains its ID for detail. For an oversized detail record, concatenate successive `fragment` strings and parse the resulting JSON. For a note requested with `--fields text`, concatenate successive `text` strings. A stale detail cursor requires a fresh lookup. IDs refer to this Mac’s provider. Results reflect the account data currently available on the Mac. Errors go to stderr with a nonzero exit status.
-
-## Verification and Notes benchmark
-
-```sh
-swift test
-scripts/bench-notes --self-test
-scripts/bench-cli-tokens
-scripts/bench-notes --cli ~/.local/bin/apple-cli --out /tmp/apple-cli-notes-benchmark.json
-```
-
-The live benchmark scans the readable library. It measures common, rare, missing, and folder-filtered phrases, with first-page, complete traversal, and count times. It records aggregate coverage and timings. Query strings, note IDs, and note contents stay out of the report. The default targets are 2 seconds to a first page and 10 seconds for a full scan. Pass `--first-page-target` and `--full-scan-target` to change them before measuring. A library too small to exercise the cases cannot settle the indexing decision.
-
-The optional fixture token check uses uv to run tiktoken. The CLI itself has no Python or tokenizer dependency.
-
-Notes currently uses direct reads. Use the benchmark on the target library to decide whether an index is warranted.
+The Reminders integration adapts the read capabilities of Federico Viticci’s RemCTL. Apple CLI is available under the MIT license. [RemCTL source](https://github.com/viticci/remctl/tree/074c9e63682f9225682c5ba3f4fed5870a8836bf) · [Third-party notice](ThirdPartyNotices/Reminders.txt) · [License](LICENSE)
