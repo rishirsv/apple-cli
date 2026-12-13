@@ -34,8 +34,8 @@ struct Query {
         provider = argv[0]
         verb = argv[1]
         var args = [String](), opts = [String:String](), flags = Set<String>()
-        let switches = Set(["favorite","download","completed"])
-        let values = Set(["cursor","fields","limit","folder-id","account-id","list-id","album-id","type","from","before","out"])
+        let switches = Set(["favorite","download","completed","confirm"])
+        let values = Set(["cursor","fields","limit","folder-id","account-id","list-id","album-id","type","from","before","out","title","due","organization","state"])
         var i = 2, positional = false
         while i < argv.count {
             let word = argv[i]

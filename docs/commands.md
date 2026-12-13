@@ -58,3 +58,22 @@ Notes currently uses direct reads. Use the benchmark on the target library to de
 ## Updating the installation
 
 Run `./scripts/install` again after updating the source. Add `~/.local/bin` to PATH to use the shorter `apple-cli` command. Keep the local signing identity in `~/Library/Application Support/AppleCLI Signing` for future updates. To use an existing signing certificate from the first installation, pass `--identity NAME`.
+
+## Single-record writes
+
+Use an existing destination or an exact record ID. Every write requires an explicit `--confirm`. Successful writes return the affected ID. Commands can change data that syncs to other devices.
+
+```sh
+apple-cli reminders writable-lists
+apple-cli reminders create --list-id "$list_id" --title "Return library book" --due 2027-02-18T16:30 --confirm
+apple-cli reminders show "$reminder_id"
+apple-cli reminders update "$reminder_id" --due 2027-02-19 --confirm
+apple-cli reminders complete "$reminder_id" --confirm
+apple-cli notes create --folder-id "$folder_id" --title "Reading list" --confirm
+apple-cli contacts update "$contact_id" --organization "Example Press" --confirm
+apple-cli photos update "$asset_id" --state favorite --confirm
+```
+
+For Reminders, use the EventKit list ID from `writable-lists` and save the reminder ID returned by `create`. Use `list-items --list-id ID` to look up existing reminders in that list. These commands require existing full Reminders permission. The numeric IDs from the local-store queries are separate. Date-only values set an all-day due date. Times use the Mac’s local time zone. Updating a reminder preserves omitted fields. Recurring reminders and read-only lists are excluded from edits.
+
+Notes creates a titled note in an existing folder from `notes folders`. Contacts changes only the organization of one accessible card. Photos accepts `favorite` and `unfavorite` on editable assets. Each provider uses its existing macOS permission grant or native authorization dialog.

@@ -11,6 +11,8 @@ Search the Photos, Notes, Reminders, and Contacts already on your Mac. Find the 
 - **Reminders.** Find a task across lists, see its tags and section, and read its subtasks in order with their completion status. Browse lists, tags, and sections on their own, or include completed reminders when looking back at a project.
 - **Contacts.** Look someone up by name, see where they work, and get the email address or phone number you need. Work, home, and custom labels stay attached, so you can tell two numbers apart.
 
+Create a dated reminder in an existing list, edit its title or due date, or mark it complete. Apple CLI can also create a titled note, update a contact’s organization, and change a photo’s favorite status. [Single-record write commands](docs/commands.md#single-record-writes)
+
 ## Try it with fictional data
 
 Here’s what’s left on a fictional café launch. The demo looks up the reminder, reads its section and tags, then checks its subtasks.

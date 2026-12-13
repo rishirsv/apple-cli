@@ -47,7 +47,10 @@ private func unpack(_ value: Any?) throws -> Any? {
 }
 
 func reminders(_ q: Query) throws -> ReminderRow {
-    try reminders(q, database: ReminderDatabase.live())
+    if ["writable-lists","list-items","show","create","update","complete"].contains(q.verb) {
+        return try eventKitReminders(q)
+    }
+    return try reminders(q, database: ReminderDatabase.live())
 }
 
 func reminders(_ q: Query, database: ReminderDatabase) throws -> ReminderRow {

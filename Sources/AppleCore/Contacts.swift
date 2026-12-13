@@ -82,7 +82,20 @@ private func labeledValue(label: String?, value: String) -> [String: String] {
 }
 
 func contacts(_ query: Query) throws -> [String: Any] {
-    try contacts(query, source: SystemContacts())
+    let source = SystemContacts()
+    if query.verb == "update", let id = query.args.first, let organization = query.options["organization"] {
+        _ = try source.authorize()
+        guard let contact = try source.fetch(ids: [id], fields: ["organization"]).first,
+              contact.identifier == id, let edit = contact.mutableCopy() as? CNMutableContact else {
+            throw CLIError("not_found", "No accessible contact has that ID.")
+        }
+        edit.organizationName = organization
+        let request = CNSaveRequest()
+        request.update(edit)
+        try source.store.execute(request)
+        return ["id": id]
+    }
+    return try contacts(query, source: source)
 }
 
 func contacts(_ query: Query, source: ContactSource) throws -> [String: Any] {

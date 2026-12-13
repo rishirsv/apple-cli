@@ -12,9 +12,9 @@
   <key>CFBundleShortVersionString</key><string>0.1.1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSRemindersFullAccessUsageDescription</key><string>Read reminder lists, tags, sections, and subtasks for your CLI queries.</string>
-  <key>NSContactsUsageDescription</key><string>Read the contact fields you request from the Apple CLI.</string>
-  <key>NSPhotoLibraryUsageDescription</key><string>Find photos, read metadata, and save a thumbnail you select.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Read Apple Notes to search titles and text across the folders you select.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Read your reminders and create, update, or complete individual reminders you select.</string>
+  <key>NSContactsUsageDescription</key><string>Read selected contact fields and update the organization on a contact you select.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Find photos, read metadata, save thumbnails, and change the favorite status of photos you select.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Search Apple Notes and create a titled note in a folder you select.</string>
 </dict>
 </plist>
