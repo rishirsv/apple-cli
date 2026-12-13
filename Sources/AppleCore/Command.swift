@@ -8,23 +8,32 @@ find returns a page; count uses the same filters; get reads a record by ID.
 
 private let help = [
     "notes": """
+    apple-cli notes create --folder-id ID --title TEXT --confirm
     apple-cli notes accounts | folders
     apple-cli notes find|count [PHRASE] [--folder-id ID]
     apple-cli notes get ID [--fields title,text] [--cursor TOKEN]
     Phrases search titles and readable bodies across the library. skipped counts unavailable bodies.
     """,
     "photos": """
+    apple-cli photos update ID --state favorite|unfavorite --confirm
     apple-cli photos albums
     apple-cli photos find|count [--album-id ID] [--type image|video|audio] [--favorite] [--from DATE] [--before DATE]
     apple-cli photos get ID [--fields date,type,duration,width,height,favorite,location,caption,keywords,filename]
     apple-cli photos thumbnail ID --out FILE [--download]
     """,
     "contacts": """
+    apple-cli contacts update ID --organization TEXT --confirm
     apple-cli contacts find|count [NAME]
     apple-cli contacts get ID [--fields name,organization,emails,phones]
     Search results can include labeled emails or phones with --fields.
     """,
     "reminders": """
+    apple-cli reminders writable-lists
+    apple-cli reminders list-items --list-id EVENTKIT_ID
+    apple-cli reminders create --list-id EVENTKIT_ID --title TEXT [--due YYYY-MM-DD[THH:mm]] --confirm
+    apple-cli reminders update EVENTKIT_ID [--title TEXT] [--due YYYY-MM-DD[THH:mm]] --confirm
+    apple-cli reminders complete EVENTKIT_ID --confirm
+    apple-cli reminders show EVENTKIT_ID
     apple-cli reminders lists | tags | sections [--list-id ID]
     apple-cli reminders find|count [PHRASE] [--list-id ID] [--completed]
     apple-cli reminders get ID [--fields title,tags,section,notes]
@@ -44,6 +53,10 @@ func dispatch(_ argv:[String], providers:[String:Provider]) throws -> Data {
         return Data((description + "\nPaged commands take --limit N, --fields NAME,... and --cursor TOKEN.").utf8)
     }
     let q = try Query(argv)
+    if ["create","update","complete","writable-lists","list-items","show"].contains(q.verb) {
+        try validateNativeCommand(q)
+        return try jsonData(provider(q))
+    }
     let commands = ["notes":["accounts","folders","find","count","get"],
                     "contacts":["find","count","get"],
                     "reminders":["lists","sections","tags","find","count","get","subtasks"],

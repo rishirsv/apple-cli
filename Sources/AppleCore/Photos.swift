@@ -204,7 +204,20 @@ private func writePhotoPreview(_ bytes: Data, to destination: URL) throws {
 }
 
 func photos(_ q: Query) throws -> [String: Any] {
-    try photos(q, source: SystemPhotoSource())
+    let source = SystemPhotoSource()
+    if q.verb == "update", let id = q.args.first {
+        try source.authorize()
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+              asset.localIdentifier == id, asset.canPerform(.properties) else {
+            throw CLIError("unavailable", "No editable Photos asset has that ID.")
+        }
+        let favorite = q.options["state"] == "favorite"
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            PHAssetChangeRequest(for: asset).isFavorite = favorite
+        }
+        return ["id": id, "favorite": favorite]
+    }
+    return try photos(q, source: source)
 }
 
 func photos(_ q: Query, source: PhotoSource) throws -> [String: Any] {

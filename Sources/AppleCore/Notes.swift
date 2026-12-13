@@ -32,6 +32,10 @@ private final class AppleNotesSource: NotesSource {
     private static let source = """
     on readnotes(op, identifier, firstN, lastN)
         tell application id "com.apple.Notes"
+            if op is "create" then
+                set newNote to make new note at folder id identifier with properties {name:firstN}
+                return id of newNote
+            end if
             if op is "accounts" then
                 return {id of every account, name of every account}
             end if
@@ -108,7 +112,14 @@ private final class AppleNotesSource: NotesSource {
     end folderRows
     """
 
-    private func call(_ op: String, id: String = "", range: Range<Int> = 0..<0) throws -> NSAppleEventDescriptor {
+    func create(folder: String, title: String) throws -> [String: Any] {
+        guard let id = try call("create", id: folder, title: title).stringValue, !id.isEmpty else {
+            throw CLIError("notes_event", "Notes did not return a new note ID. Check the folder before retrying.")
+        }
+        return ["id": id]
+    }
+
+    private func call(_ op: String, id: String = "", title: String? = nil, range: Range<Int> = 0..<0) throws -> NSAppleEventDescriptor {
         let event = NSAppleEventDescriptor(eventClass: AEEventClass(kASAppleScriptSuite),
                                            eventID: AEEventID(kASSubroutineEvent),
                                            targetDescriptor: nil,
@@ -118,7 +129,7 @@ private final class AppleNotesSource: NotesSource {
         let args = NSAppleEventDescriptor.list()
         args.insert(NSAppleEventDescriptor(string: op), at: 1)
         args.insert(NSAppleEventDescriptor(string: id), at: 2)
-        args.insert(NSAppleEventDescriptor(int32: Int32(range.lowerBound + 1)), at: 3)
+        args.insert(title.map { NSAppleEventDescriptor(string: $0) } ?? NSAppleEventDescriptor(int32: Int32(range.lowerBound + 1)), at: 3)
         args.insert(NSAppleEventDescriptor(int32: Int32(range.upperBound)), at: 4)
         event.setParam(args, forKeyword: AEKeyword(keyDirectObject))
         var problem: NSDictionary?
@@ -133,7 +144,7 @@ private final class AppleNotesSource: NotesSource {
             case -1712:
                 throw CLIError("notes_timeout", "Notes timed out. Open Notes, then retry.")
             default:
-                throw CLIError("notes_event", "Notes could not complete the read (Apple Event error \(code)).")
+                throw CLIError("notes_event", "Notes could not complete the command (Apple Event error \(code)).")
             }
         }
         return result
@@ -201,7 +212,13 @@ private final class AppleNotesSource: NotesSource {
     func get(_ id: String, includeText: Bool) throws -> NoteRead { try record(values(call(includeText ? "get" : "metadata", id: id))) }
 }
 
-func notes(_ q: Query) throws -> [String: Any] { try notes(q, source: AppleNotesSource()) }
+func notes(_ q: Query) throws -> [String: Any] {
+    let source = try AppleNotesSource()
+    if q.verb == "create", let folder = q.options["folder-id"], let title = q.options["title"] {
+        return try source.create(folder: folder, title: title)
+    }
+    return try notes(q, source: source)
+}
 
 private func textPage(_ text: String, note: NoteRead, query: Query, row: [String: Any]) throws -> [String: Any] {
     let revision = fingerprint(Data(text.utf8) + Data(note.modified.utf8))
